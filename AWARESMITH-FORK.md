@@ -18,6 +18,7 @@ versioned together).
 | `apps/login/src/app/(login)/stale/page.tsx` | **new** — themed page that renders the stale component | as.3 |
 | `apps/login/src/app/login/route.ts` | missing / unknown / already-finished / unreadable login request → redirect to `/stale` instead of raw JSON 400/500 | as.3 |
 | `apps/login/package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `apps/login/next.config.mjs`, `apps/login/Dockerfile` | `next` + `@next/eslint-plugin-next` 16.2.11 → 16.3.8; override `sharp@<0.35.5` → `^0.35.5` (resolves 0.35.5); override `@grpc/grpc-js@<1.14.5` → `^1.14.5` (resolves 1.14.5); `images: { unoptimized: true }`; `experimental.useTypeScriptCli: false`; base image pinned `node:24-alpine@sha256:ebfe2f90…ec1c1` | as.4 |
+| `apps/login/package.json`, `pnpm-lock.yaml`, `apps/login/Dockerfile` | `next` + `@next/eslint-plugin-next` 16.3.8 → 16.4.5; base re-pinned `node:24-alpine@sha256:a34ab6d7…867c8` (node 24.22.2, alpine 3.24.4); the runtime image deletes npm, npx, corepack and yarn | as.5 |
 
 **as.2 (2026-09-10) was presentational only**: both boundaries rendered nothing, to hide Next.js's
 transient "Error in input stream" on the security-key step while the browser was already navigating
@@ -47,6 +48,21 @@ sharp, `@img/*` and `@grpc/grpc-js`, plus next's own `postcss@8.5.23` and the li
 The lockfile integrity of next 16.3.8, sharp 0.35.5 and grpc-js 1.14.5 matches the npm registry's
 `dist.integrity`.
 
+**as.5 (2026-11-06) is a security rebuild, with no UI change** (T-164). The early fleet scan found next 16.3.8
+with GHSA-2464-fhr4-w9xw (unauthenticated RCE in the image optimizer through SVG) and GHSA-673q-mjm6-r5xr
+(unauthenticated RCE in `use cache` returning typed arrays), both CRITICAL and fixed in 16.4.1, plus
+CVE-2026-94482. as.5 takes 16.4.5, the latest 16.4.x and itself a security release (seven moderate advisories,
+some for self-hosted apps); `gh api /advisories?affects=next@16.4.5` lists none. The lockfile changed only
+next, `@next/env`, `@next/eslint-plugin-next` and the `@next/swc-*` binaries (plus pnpm's deprecation notes); all
+11 integrities match the npm registry. The new `node:24-alpine` digest clears musl, zlib, tar and ip-address,
+but its bundled npm still carried undici 6.28.0 and brace-expansion 5.0.9 (6 HIGH). The app never runs a package
+manager (`entrypoint.sh` → `node apps/login/server.js`), so the Dockerfile now deletes npm, npx, corepack and
+yarn from the runtime image. Trivy 0.74.0 (fresh DB 2026-11-07): **0 HIGH/CRITICAL** over both targets (alpine,
+node packages), from 16 (2 CRITICAL) on as.4. Proven on dev: `run-signin-recovery.sh` 19/19 (a full password +
+TOTP sign-in included), `pw.sh login` 6/6, `/ui/v2/login/login?authRequest=<bogus>` → 307 `/stale`, `/stale`
+renders the countdown, `/_next/image` 404. `pw.sh login-full` reaches the password step and stops at `/u2f` on
+as.4 and as.5 alike: force-MFA, and the seeded dev human holds a hardware key.
+
 ## Build (what `apps/login/Dockerfile` does NOT do)
 
 The Dockerfile only packages a prebuilt `.next/standalone`. Build it in a node:24 container from
@@ -66,8 +82,10 @@ as.4 was built in this container on the dev box (amd64), from an rsync of the tr
 
 - image `node:24@sha256:3d27e5c11e5786e309ec3e03f93ae536eb36e6e5eb3714d5eb3300a36157add0`
 - `--user 1000:1000`, the tree mounted at `/src` as the workdir, `HOME` set to a writable `/tmp` dir
+  (it must be OUTSIDE `/src`: with `HOME` inside the workspace, Next ignores `pnpm-workspace.yaml` and the
+  login build fails with "Could not find the Next.js package", as.5 2026-11-06)
 - corepack pnpm 10.30.3 (the root `packageManager`). Nested scripts call `pnpm` directly, so run
-  `corepack enable --install-directory <dir>` and put that dir on `PATH`.
+  `corepack enable --install-directory <dir>` (create `<dir>` first) and put that dir on `PATH`.
 - `NODE_OPTIONS=--max-old-space-size=6144`
 - for the login build: `NEXT_PUBLIC_BASE_PATH=/ui/v2/login`, `NEXT_OUTPUT_MODE=standalone`
 
@@ -87,7 +105,7 @@ there. A `--platform linux/amd64` image built from a Mac bundle would ship arm64
 - sales: `deploy-sales-slice.sh env` writes the same into `sales.env`; the image is shipped with
   `docker save | ssh … docker load` (no registry). See TEST-HARNESS → sales slice.
 
-Trivy (as.4, 2026-10-06, HIGH/CRITICAL, trivy 0.74.0, DB 2026-10-06): 0 CRITICAL. All 8 HIGHs are in the
+Trivy (as.5, 2026-11-07, HIGH/CRITICAL, trivy 0.74.0, fresh DB): 0/0. Before that, as.4 (2026-10-06): 0 CRITICAL. All 8 HIGHs are in the
 base image's bundled npm (`/usr/local/lib/node_modules/npm`): brace-expansion 5.0.7 ×4, http-cache-semantics,
 ip-address, tar and undici. The app doesn't run npm. Nothing in the app's own `node_modules` is flagged.
 as.4 clears GHSA-2xp9-vwfh-vxw4, GHSA-vcvr-r3jv-pc5j, CVE-2026-75604, CVE-2026-101916, both sharp HIGHs
