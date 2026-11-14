@@ -20,3 +20,8 @@ overrides:
   # @opentelemetry/sdk-node 0.218 and auto-instrumentations-node 0.76 (login) pin older versions
   "@opentelemetry/core@<2.8.0": "^2.8.0"
   "@opentelemetry/propagator-jaeger@<2.9.0": "^2.9.0"
+  # Aware Smith login fork (as.4, kept in as.6): without these the lock resolves sharp 0.35.4
+  # (GHSA-wq5f-xc86-pv6w, HIGH) and @grpc/grpc-js 1.14.4 (CVE-2026-101916, HIGH; via nice-grpc and the
+  # OTLP gRPC exporters). Drop each once upstream's lock resolves the fixed version on its own.
+  "sharp@<0.35.5": "^0.35.5"
+  "@grpc/grpc-js@<1.14.5": "^1.14.5"
