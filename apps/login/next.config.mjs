@@ -27,6 +27,8 @@ const nextConfig = {
   basePath: process.env.NEXT_PUBLIC_BASE_PATH,
   output: process.env.NEXT_OUTPUT_MODE || undefined,
   reactStrictMode: true,
+  // as.4: the app never uses next/image; unoptimized makes /_next/image a 404 whatever sharp does.
+  images: { unoptimized: true },
   typescript: {
     // Since Next.js 16.3 the build type-checks every file matched by tsconfig.json,
     // including unit tests, which vitest runs without type-checking.

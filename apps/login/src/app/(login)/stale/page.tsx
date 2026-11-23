@@ -1,7 +1,7 @@
 import { AwaresmithStale } from "@/components/awaresmith-stale";
 import { DynamicTheme } from "@/components/dynamic-theme";
-import { getServiceConfig } from "@/lib/service-url";
-import { getBrandingSettings } from "@/lib/zitadel";
+import { getServiceConfig } from "@/lib/server/service-url";
+import { getBrandingSettings } from "@/lib/server/zitadel";
 import { Metadata } from "next";
 import { headers } from "next/headers";
 
