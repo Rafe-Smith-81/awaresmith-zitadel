@@ -3,6 +3,7 @@
 import { completeFlowOrGetUrl } from "@/lib/client";
 import { handleServerActionResponse } from "@/lib/client-utils";
 import { updateOrCreateSession } from "@/lib/server/session";
+import { sendTextCode } from "@/lib/server/text-code";
 import { create } from "@zitadel/client";
 import { RequestChallengesSchema } from "@zitadel/proto/zitadel/session/v2/challenge_pb";
 import { ChecksSchema } from "@zitadel/proto/zitadel/session/v2/session_service_pb";
@@ -29,13 +30,26 @@ type Props = {
   method: string;
   code?: string;
   loginSettings?: LoginSettings;
+  // AwareSmith fork (as.8): true when the server sends SMS codes through the AwareSmith gateway
+  // (AWARESMITH_TEXT_CODE_URL is set). The page passes the flag, never the URL or the key.
+  textCodeViaGateway?: boolean;
 };
 
 type Inputs = {
   code: string;
 };
 
-export function LoginOTP({ host, loginName, sessionId, requestId, organization, method, code, loginSettings }: Props) {
+export function LoginOTP({
+  host,
+  loginName,
+  sessionId,
+  requestId,
+  organization,
+  method,
+  code,
+  loginSettings,
+  textCodeViaGateway,
+}: Props) {
   const t = useTranslations("otp");
 
   const [error, setError] = useState<string>("");
@@ -104,11 +118,31 @@ export function LoginOTP({ host, loginName, sessionId, requestId, organization, 
     return response;
   }, [method, host, requestId, loginName, sessionId, organization, t]);
 
+  // AwareSmith fork (as.8): with the gateway on, an SMS code is sent by sendTextCode (the gateway
+  // runs the abuse guards and answers at once); its error is the gateway's plain refusal. Email
+  // and SMS without the gateway keep upstream's challenge request.
+  const smsViaGateway = method === "sms" && !!textCodeViaGateway;
+
+  const requestOTPChallenge = useCallback(async (): Promise<{
+    error?: string;
+    [key: string]: any;
+  }> => {
+    if (!smsViaGateway) {
+      return updateSessionForOTPChallenge();
+    }
+
+    try {
+      return await sendTextCode({ loginName, sessionId, organization, requestId });
+    } catch {
+      return { error: t("errors.couldNotRequestChallenge") };
+    }
+  }, [smsViaGateway, updateSessionForOTPChallenge, loginName, sessionId, organization, requestId, t]);
+
   useEffect(() => {
     if (!initialized.current && ["email", "sms"].includes(method) && !code) {
       initialized.current = true;
       setLoading(true);
-      updateSessionForOTPChallenge()
+      requestOTPChallenge()
         .then((response) => {
           if (response?.error) {
             setError(response.error);
@@ -118,7 +152,7 @@ export function LoginOTP({ host, loginName, sessionId, requestId, organization, 
           setLoading(false);
         });
     }
-  }, [updateSessionForOTPChallenge, method, code]);
+  }, [requestOTPChallenge, method, code]);
 
   async function submitCode(values: Inputs, organization?: string) {
     setLoading(true);
@@ -226,9 +260,12 @@ export function LoginOTP({ host, loginName, sessionId, requestId, organization, 
                 className="text-primary-light-500 hover:text-primary-light-400 dark:text-primary-dark-500 hover:dark:text-primary-dark-400 ml-4 cursor-pointer disabled:cursor-default disabled:text-gray-400 dark:disabled:text-gray-700"
                 onClick={async () => {
                   setLoading(true);
-                  const response = await updateSessionForOTPChallenge();
+                  const response = await requestOTPChallenge();
                   if (response?.error) {
                     setError(response.error);
+                  } else if (smsViaGateway) {
+                    // a code went out: an earlier refusal no longer applies
+                    setError("");
                   }
                   setLoading(false);
                 }}

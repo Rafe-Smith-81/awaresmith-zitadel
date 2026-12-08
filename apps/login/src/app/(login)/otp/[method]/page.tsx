@@ -119,6 +119,8 @@ export default async function Page(props: {
             loginSettings={loginSettings}
             host={host}
             code={code}
+            // AwareSmith fork (as.8): the flag only; the URL and the key stay on the server
+            textCodeViaGateway={!!process.env.AWARESMITH_TEXT_CODE_URL?.trim()}
           ></LoginOTP>
         )}
       </div>

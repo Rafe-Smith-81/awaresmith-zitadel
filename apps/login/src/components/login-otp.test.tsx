@@ -14,6 +14,10 @@ vi.mock("@/lib/server/session", () => ({
   updateOrCreateSession: vi.fn(),
 }));
 
+vi.mock("@/lib/server/text-code", () => ({
+  sendTextCode: vi.fn(),
+}));
+
 vi.mock("@/lib/client", () => ({
   handleServerActionResponse: vi.fn(),
   completeFlowOrGetUrl: vi.fn(),
@@ -21,11 +25,14 @@ vi.mock("@/lib/client", () => ({
 
 describe("LoginOTP", () => {
   let mockUpdateOrCreateSession: ReturnType<typeof vi.fn>;
+  let mockSendTextCode: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     vi.clearAllMocks();
     const { updateOrCreateSession } = await import("@/lib/server/session");
     mockUpdateOrCreateSession = vi.mocked(updateOrCreateSession);
+    const { sendTextCode } = await import("@/lib/server/text-code");
+    mockSendTextCode = vi.mocked(sendTextCode);
   });
 
   afterEach(cleanup);
@@ -64,6 +71,104 @@ describe("LoginOTP", () => {
 
     await waitFor(() => {
       expect(screen.getByText("errors.couldNotRequestChallenge")).toBeInTheDocument();
+    });
+  });
+
+  // AwareSmith fork (as.8): SMS codes through the gateway (sendTextCode)
+  describe("text codes through the gateway", () => {
+    const BUSY = "Text codes are busy right now. Try again in an hour, or use your authenticator app.";
+    const props = {
+      host: null,
+      loginName: "pat@example.com",
+      sessionId: "session-1",
+      organization: "org-1",
+      requestId: "oidc_r1",
+    };
+
+    // (e)
+    test("feature off: SMS keeps upstream's challenge request", async () => {
+      mockUpdateOrCreateSession.mockResolvedValue({ sessionId: "session-1" });
+
+      render(<LoginOTP {...props} method="sms" />);
+
+      await waitFor(() => {
+        expect(mockUpdateOrCreateSession).toHaveBeenCalledTimes(1);
+      });
+      expect(mockUpdateOrCreateSession.mock.calls[0][0].challenges.otpSms).toBeDefined();
+      expect(mockSendTextCode).not.toHaveBeenCalled();
+    });
+
+    test("feature on: SMS asks sendTextCode on load and on resend, never updateOrCreateSession", async () => {
+      mockSendTextCode.mockResolvedValue({});
+
+      render(<LoginOTP {...props} method="sms" textCodeViaGateway />);
+
+      await waitFor(() => {
+        expect(mockSendTextCode).toHaveBeenCalledTimes(1);
+      });
+      expect(mockSendTextCode).toHaveBeenCalledWith({
+        loginName: "pat@example.com",
+        sessionId: "session-1",
+        organization: "org-1",
+        requestId: "oidc_r1",
+      });
+
+      const resend = screen.getByTestId("resend-button");
+      await waitFor(() => {
+        expect(resend).not.toBeDisabled();
+      });
+      fireEvent.click(resend);
+
+      await waitFor(() => {
+        expect(mockSendTextCode).toHaveBeenCalledTimes(2);
+      });
+      expect(mockUpdateOrCreateSession).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("error")).toBeNull();
+    });
+
+    test("feature on: the gateway's refusal shows in the error alert, and a later send clears it", async () => {
+      mockSendTextCode.mockResolvedValueOnce({ error: BUSY }).mockResolvedValueOnce({});
+
+      render(<LoginOTP {...props} method="sms" textCodeViaGateway />);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("error").textContent).toContain(BUSY);
+      });
+
+      const resend = screen.getByTestId("resend-button");
+      await waitFor(() => {
+        expect(resend).not.toBeDisabled();
+      });
+      fireEvent.click(resend);
+
+      await waitFor(() => {
+        expect(screen.queryByTestId("error")).toBeNull();
+      });
+    });
+
+    test("feature on: a failed server action shows the translated fallback", async () => {
+      mockSendTextCode.mockRejectedValueOnce(new Error("network down"));
+
+      render(<LoginOTP {...props} method="sms" textCodeViaGateway />);
+
+      await waitFor(() => {
+        expect(screen.getByText("errors.couldNotRequestChallenge")).toBeInTheDocument();
+      });
+    });
+
+    test("feature on: email and TOTP are untouched", async () => {
+      mockUpdateOrCreateSession.mockResolvedValue({ sessionId: "session-1" });
+
+      render(<LoginOTP {...props} method="email" textCodeViaGateway />);
+      await waitFor(() => {
+        expect(mockUpdateOrCreateSession).toHaveBeenCalledTimes(1);
+      });
+      expect(mockUpdateOrCreateSession.mock.calls[0][0].challenges.otpEmail).toBeDefined();
+      cleanup();
+
+      render(<LoginOTP {...props} method="time-based" textCodeViaGateway />);
+      expect(mockUpdateOrCreateSession).toHaveBeenCalledTimes(1);
+      expect(mockSendTextCode).not.toHaveBeenCalled();
     });
   });
 });
