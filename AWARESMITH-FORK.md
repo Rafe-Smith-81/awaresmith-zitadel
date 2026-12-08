@@ -3,9 +3,11 @@
 Fleet member since 2026-09-09. Exists for ONE reason: to build our Login V2 image
 `awaresmith/zitadel-login:<zitadel tag>-as.N`. Everything outside `apps/login` is untouched upstream.
 
-**Branch:** `awaresmith/v4.20.0` (as.6, 2026-11-14) — upstream tag `v4.20.0` + the patches below.
-`awaresmith/v4.17.3` (the default branch) holds as.2-as.5 and stays as the rollback build until sales moves.
-N keeps counting across Zitadel tags (as.6 is the first build on v4.20.0).
+**Branch:** `awaresmith/v4.20.0-textcodes` (as.8, 2026-12-08) — `awaresmith/v4.20.0` (as.6) + the text-code patch.
+`awaresmith/v4.20.0` (as.6, 2026-11-14) is upstream tag `v4.20.0` + the patches below up to as.6. `awaresmith/v4.20.3`
+holds as.7 (not on dev yet). `awaresmith/v4.17.3` (the default branch) holds as.2-as.5 and stays as the rollback build
+until sales moves. N keeps counting across Zitadel tags (as.6 is the first build on v4.20.0, as.7 the first on v4.20.3,
+as.8 the text codes on v4.20.0; the same patch on v4.20.3 will be as.9).
 **Temporary by design:** drop this fork, the `ZITADEL_LOGIN_IMAGE` env and the image tag the moment
 upstream fixes the race. Rebase + rebuild on every Zitadel version bump (login UI and core are
 versioned together).
@@ -22,6 +24,7 @@ versioned together).
 | `apps/login/package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `apps/login/next.config.mjs`, `apps/login/Dockerfile` | `next` + `@next/eslint-plugin-next` 16.2.11 → 16.3.8; override `sharp@<0.35.5` → `^0.35.5` (resolves 0.35.5); override `@grpc/grpc-js@<1.14.5` → `^1.14.5` (resolves 1.14.5); `images: { unoptimized: true }`; `experimental.useTypeScriptCli: false`; base image pinned `node:24-alpine@sha256:ebfe2f90…ec1c1` | as.4 |
 | `apps/login/package.json`, `pnpm-lock.yaml`, `apps/login/Dockerfile` | `next` + `@next/eslint-plugin-next` 16.3.8 → 16.4.5; base re-pinned `node:24-alpine@sha256:a34ab6d7…867c8` (node 24.22.2, alpine 3.24.4); the runtime image deletes npm, npx, corepack and yarn | as.5 |
 | all of the above | rebased onto `v4.20.0`: the five source patches cherry-picked unchanged; next 16.3.6 → 16.4.5, the sharp and grpc-js overrides and `images.unoptimized` re-applied; `experimental.useTypeScriptCli` dropped (upstream's `typescript.tsconfigPath: tsconfig.build.json` now skips `*.test.ts`); grpc-js resolves 1.14.7 | as.6 |
+| `apps/login/src/lib/server/text-code.ts` (**new**, + `text-code.test.ts`), `apps/login/src/components/login-otp.tsx` (+ its test), `apps/login/src/app/(login)/otp/[method]/page.tsx` | SMS sign-in codes go out through the gateway: the server action `sendTextCode` asks Zitadel for the code with `returnCode` on the server, posts it to `AWARESMITH_TEXT_CODE_URL` with the key from `AWARESMITH_TEXT_CODE_KEY_FILE`, and answers only `{ error? }`. The OTP page passes a flag (the URL is set); the SMS step calls it on load and on "Resend code". URL unset: upstream's path | as.8 |
 
 **as.2 (2026-09-10) was presentational only**: both boundaries rendered nothing, to hide Next.js's
 transient "Error in input stream" on the security-key step while the browser was already navigating
@@ -78,6 +81,42 @@ logs a deprecation warning (dev today). Proven on the box: `vitest --run` 71 fil
 (3 upstream Edge Runtime warnings from `src/instrumentation.ts`), Trivy 0.74.0 (DB 2026-11-14) **0 HIGH/CRITICAL**.
 Dev sign-in proofs: CRUNCH-PLAN T-278.
 
+**as.8 (2026-12-08) sends SMS sign-in codes through the gateway**, the first UI change of ours since as.3. Before it,
+the SMS step asked Zitadel for an `otpSms` challenge, and Zitadel texted the code through its own provider. That
+can't carry our guards. Zitadel's HTTP SMS provider can't reach the gateway: its HTTP client deny list
+(`ZITADEL_HTTPCLIENT_DENYLIST` defaults) refuses every private address. And Zitadel sends notifications from its
+queue, after the request returns, so a refusal could never reach the login screen. Now a new server action,
+`sendTextCode` (`lib/server/text-code.ts`), does the asking. It finds the session cookie the way
+`updateOrCreateSession` does. It reads the session and refuses unless it has a user id and a verified first factor
+(upstream's `hasVerifiedPrimaryFactor`: password, passkey or IdP). An identify-only session can't make us text anyone,
+so a typed login name is no SMS-pumping tool. Then it asks Zitadel for the challenge with `otpSms.returnCode` on the
+server, keeps the cookie's token current, and posts `{userId, code, purpose: "sign-in", sessionId}` to
+`AWARESMITH_TEXT_CODE_URL` with a bearer key from `AWARESMITH_TEXT_CODE_KEY_FILE` (5-second timeout, no redirects).
+The gateway runs the abuse guards, sends the text, and answers at once. `{sent: false, message}` shows the gateway's
+words in the error alert ("Text codes are busy right now. ..."). Any other failure shows one plain fallback. The
+action answers `{ error? }` and nothing else: the code never reaches the browser, and no log line carries the code or
+the key. GHSA-3gwm-5wx8-4gm6's guards are untouched: `sanitizeChallenges` still strips `returnCode` from every
+browser-supplied challenge, and `updateOrCreateSession` still projects only webAuthN back. `setSessionAndUpdateCookie`
+sanitizes inside, and on v4.20.0 it sits in a `"use server"` module, so any bypass flag there would be callable from
+the browser. So `text-code.ts` mirrors its cookie update in a module-private function; its one export is the action.
+The page passes only a flag (`textCodeViaGateway`), never the URL or the key. With the URL unset, the SMS step keeps
+upstream's path (Zitadel's own SMS provider: the Twilio Verify fallback). Email and TOTP don't change. **Cherry-pick:** the source
+change is ONE commit (`e7f515dee`), so it moves onto `awaresmith/v4.20.3` as as.9. v4.20.3 moved the modules: the action goes to
+`lib/actions/text-code.ts` (`"use server"`), and the imports to `@/lib/server/{cookies,logger,service-url,session,zitadel}`.
+A trial merge onto v4.20.3 conflicts only in `login-otp.tsx` and its test (upstream moved the imports and dropped `host`).
+Proven on the box (`~/sms2fa-as8`, the as.6 phases plus `focus` and `check`): the touched tests 28/28, among them
+the code in no answer and no log line, identify-only, U2F-only, TOTP-only and expired sessions refused with no text
+sent, the gateway's refusal shown, and 500/401/400/timeout/non-JSON answering the fallback. Removing the
+first-factor check fails 4 of them. `vitest --run` 72 files / 1059 tests (as.6: 71 / 1034). Prettier and eslint
+clean on the touched files; `tsc --noEmit` finds none of its 52 upstream errors in them. `next build` clean with
+as.6's same 3 Edge Runtime warnings. The client bundle carries neither the env names nor the action's text. Image
+`awaresmith/zitadel-login:v4.20.0-as.8` `sha256:efd1345089414bd5b0c913877ff4e6d85efc3ebfae22f83045d74ce13d492664`
+(amd64). A standalone probe matches as.6: `/otp/sms` 200, `/_next/image` 404. Trivy 0.74.0 (DB 2026-12-08):
+**0 CRITICAL, 7 HIGH**, all in the alpine 3.24.4 base and fixable, and as.6 scans the same 7 on that DB (busybox
+CVE-2026-140044 ×3, fixed 1.37.0-r32; openssl libcrypto3/libssl3 CVE-2026-107494, fixed 3.5.10-r0, and CVE-2026-124709,
+fixed 3.5.9-r2). The app's node packages: 0. The change adds nothing; the base needs a re-pin (its own as.N).
+Not yet proven on dev: the gateway's `/internal/text-codes/send`, the compose env and a real text sign-in.
+
 ## Build (what `apps/login/Dockerfile` does NOT do)
 
 The Dockerfile only packages a prebuilt `.next/standalone`. Build it in a node:24 container from
@@ -94,6 +133,7 @@ Then `docker build -f apps/login/Dockerfile -t awaresmith/zitadel-login:v4.20.0-
 as.6 ran these as phases on the box (lock, install, prep, test, build, image) in the same container as the CI step
 (`awaresmith-infra/.github/workflows/ci.yml`, "Build the login fork image"); the lock phase was
 `pnpm install --lockfile-only`, and the test phase `pnpm --filter @zitadel/login test-unit`.
+as.8 used the same phases (no lock: no dependency moved) from `~/sms2fa-as8/build-login-as8.sh` on the box.
 
 as.4 was built in this container on the dev box (amd64), from an rsync of the tree without
 `node_modules`, `.git` or `.next`:
@@ -123,10 +163,14 @@ there. A `--platform linux/amd64` image built from a Mac bundle would ship arm64
   the same tag from the same commit and scans it (`ci.yml` `LOGIN_FORK_TAG` and the checkout ref move with the digest).
 - dev: `awaresmith-infra/.env` → `ZITADEL_LOGIN_IMAGE=awaresmith/zitadel-login:v4.20.0-as.6` (or unset: the compose default
   is the same build, by digest)
+- as.8 env (the login container): `AWARESMITH_TEXT_CODE_URL` (compose: `http://gateway:8080/internal/text-codes/send`)
+  and `AWARESMITH_TEXT_CODE_KEY_FILE` (compose: `/machinekey/text-code-login-key.txt`, from the `.zitadel-secrets`
+  mount). The URL unset leaves SMS on Zitadel's own provider.
 - sales: `deploy-sales-slice.sh env` writes the tag into `sales.env` (as.5 until the T-278 window on 11-19); the image is shipped with
   `docker save | ssh … docker load` (no registry). See TEST-HARNESS → sales slice.
 
-Trivy (as.5, 2026-11-07, HIGH/CRITICAL, trivy 0.74.0, fresh DB): 0/0. Before that, as.4 (2026-10-06): 0 CRITICAL. All 8 HIGHs are in the
+Trivy (as.8, 2026-12-08, HIGH/CRITICAL, trivy 0.74.0, `--ignore-unfixed`, DB 2026-12-08): 0 CRITICAL, 7 HIGH, all in the
+alpine 3.24.4 base (as.6 scans the same 7 on that DB; details in the as.8 paragraph). Trivy (as.5, 2026-11-07, HIGH/CRITICAL, trivy 0.74.0, fresh DB): 0/0. Before that, as.4 (2026-10-06): 0 CRITICAL. All 8 HIGHs are in the
 base image's bundled npm (`/usr/local/lib/node_modules/npm`): brace-expansion 5.0.7 ×4, http-cache-semantics,
 ip-address, tar and undici. The app doesn't run npm. Nothing in the app's own `node_modules` is flagged.
 as.4 clears GHSA-2xp9-vwfh-vxw4, GHSA-vcvr-r3jv-pc5j, CVE-2026-75604, CVE-2026-101916, both sharp HIGHs
