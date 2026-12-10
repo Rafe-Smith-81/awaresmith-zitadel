@@ -25,6 +25,7 @@ versioned together).
 | `apps/login/package.json`, `pnpm-lock.yaml`, `apps/login/Dockerfile` | `next` + `@next/eslint-plugin-next` 16.3.8 → 16.4.5; base re-pinned `node:24-alpine@sha256:a34ab6d7…867c8` (node 24.22.2, alpine 3.24.4); the runtime image deletes npm, npx, corepack and yarn | as.5 |
 | all of the above | rebased onto `v4.20.0`: the five source patches cherry-picked unchanged; next 16.3.6 → 16.4.5, the sharp and grpc-js overrides and `images.unoptimized` re-applied; `experimental.useTypeScriptCli` dropped (upstream's `typescript.tsconfigPath: tsconfig.build.json` now skips `*.test.ts`); grpc-js resolves 1.14.7 | as.6 |
 | `apps/login/src/lib/server/text-code.ts` (**new**, + `text-code.test.ts`), `apps/login/src/components/login-otp.tsx` (+ its test), `apps/login/src/app/(login)/otp/[method]/page.tsx` | SMS sign-in codes go out through the gateway: the server action `sendTextCode` asks Zitadel for the code with `returnCode` on the server, posts it to `AWARESMITH_TEXT_CODE_URL` with the key from `AWARESMITH_TEXT_CODE_KEY_FILE`, and answers only `{ error? }`. The OTP page passes a flag (the URL is set); the SMS step calls it on load and on "Resend code". URL unset: upstream's path | as.8 |
+| `apps/login/package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | npm security bumps (cve-deps, 2026-12-10): `@opentelemetry/sdk-node` and `api-logs` 0.218 → 0.222, `auto-instrumentations-node` 0.76 → 0.80, `winston-transport` 0.28 → 0.32, `moment` 2.30.1 → 2.31.0; overrides `protobufjs@<7.6.6` → 7.6.6, `systeminformation@<5.33.16` → 5.33.16, `gaxios@7.1.3` → 7.1.4 (drops rimraf 5 and its glob, minimatch, brace-expansion and cross-spawn); lock made with `minimum-release-age` 14 days | as.8.2 |
 
 **as.2 (2026-09-10) was presentational only**: both boundaries rendered nothing, to hide Next.js's
 transient "Error in input stream" on the security-key step while the browser was already navigating
@@ -123,6 +124,8 @@ Alpine's signed repository. Every node:24-alpine digest that ships them was unde
 as.8's own `/app` (the same `.next/standalone`; the app files hash the same, 348bd8e9…), so no Next build ran:
 `awaresmith/zitadel-login:v4.20.0-as.8.1` `sha256:7916e23115ec4b8ed5903da6f5c2afed6646c868bf60ac9df359c524dffbfdf9` (amd64).
 Trivy 0.74.0 (DB 2026-12-10): **0 CRITICAL, 0 HIGH** (as.8: 7 HIGH). Infra CI builds the same tag from this commit.
+
+**as.8.2 (2026-12-10, lane cve-deps) is as.8.1 with the login's npm findings fixed by updating**, no UI or code change. `pnpm audit --prod` on as.8's lock listed 23 advisory lines under `apps/login`; the as.8 image itself held the moderate ones (instrumentation-http 0.218.0 GHSA-3v2p-hm54-8qcq, instrumentation-pg and -mysql2 GHSA-qqmp-wf37-98f9, protobufjs 7.6.5 GHSA-vr58-973w-rrxh, moment 2.30.1 GHSA-4p3w-j4w9-5jqw), while the HIGH and CRITICAL lines (cross-spawn, glob, minimatch, brace-expansion, all under gaxios 7.1.3's rimraf) never reached `.next/standalone`. The bumps are in the table above; the lock ran `pnpm install --lockfile-only --config.minimum-release-age=20160`, and each of the 78 new package versions was checked at 14 days or older. After: `pnpm audit --prod`, 0 lines under `apps/login`. The other workspace packages (console, docs) still carry findings; we don't build or ship them.
 
 ## Build (what `apps/login/Dockerfile` does NOT do)
 

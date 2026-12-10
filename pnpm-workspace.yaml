@@ -25,3 +25,13 @@ overrides:
   # OTLP gRPC exporters). Drop each once upstream's lock resolves the fixed version on its own.
   "sharp@<0.35.5": "^0.35.5"
   "@grpc/grpc-js@<1.14.5": "^1.14.5"
+  # Aware Smith login fork (cve-deps 2026-12-10): @grpc/proto-loader (OTLP gRPC exporters, nice-grpc) resolves
+  # protobufjs 7.6.5 (GHSA-vr58-973w-rrxh, moderate; GHSA-85hq-9rm8-3w8q, low). 7.6.6 (2026-08-27) is the fix.
+  "protobufjs@<7.6.6": "7.6.6"
+  # @opentelemetry/instrumentation-host-metrics (auto-instrumentations-node 0.80, login) resolves systeminformation 5.33.1
+  # (GHSA-3f7j-7jwc-fxfj HIGH, GHSA-7648-jmwf-vw7j, GHSA-4vjg-vx72-qq4g). 5.33.16 (2026-10-19) fixes all three.
+  "systeminformation@<5.33.16": "5.33.16"
+  # gcp-metadata 8.1.3 and 8.1.4 (resource-detector-gcp, login) pin gaxios 7.1.3, the one 7.x that depends on rimraf 5,
+  # whose glob 10 brings minimatch 9, brace-expansion 2 and cross-spawn 7.0 (GHSA-ghv9-86vm-4v8m CRITICAL and 9 more).
+  # gaxios 7.1.4 (2026-03-02) drops rimraf; nothing else changes in its dependencies.
+  "gaxios@7.1.3": "7.1.4"
