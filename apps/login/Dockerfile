@@ -5,6 +5,11 @@ WORKDIR /app
 # brace-expansion; awaresmith as.5, 2026-11-06), so the runtime image drops all four.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack /opt/yarn-v* \
     /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg
+# Alpine security fixes newer than the base digest (awaresmith as.8.1, 2026-12-10): busybox CVE-2026-140044 and OpenSSL
+# CVE-2026-107494 and -124709 were the image's 7 HIGH, and every node:24-alpine digest that ships them is under 14 days
+# old. apk takes them from Alpine's signed repository. Bump APK_REFRESH to re-run the layer past a cache.
+ARG APK_REFRESH=2026-12-10
+RUN echo "apk refresh ${APK_REFRESH}" && apk upgrade --no-cache
 RUN addgroup --system --gid 1001 nodejs && \
     adduser --system --uid 1001 nextjs
 # If /.env-file/.env is mounted into the container, its variables are made available to the server before it starts up.

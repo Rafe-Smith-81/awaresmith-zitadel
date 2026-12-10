@@ -117,6 +117,13 @@ CVE-2026-140044 ×3, fixed 1.37.0-r32; openssl libcrypto3/libssl3 CVE-2026-10749
 fixed 3.5.9-r2). The app's node packages: 0. The change adds nothing; the base needs a re-pin (its own as.N).
 Not yet proven on dev: the gateway's `/internal/text-codes/send`, the compose env and a real text sign-in.
 
+**as.8.1 (2026-12-10, lane cve-images) is as.8 with the Alpine packages refreshed**, nothing else: `apps/login/Dockerfile`
+runs `apk upgrade --no-cache` after dropping npm (`APK_REFRESH`), which takes busybox 1.37.0-r32 and OpenSSL 3.5.10-r0 from
+Alpine's signed repository. Every node:24-alpine digest that ships them was under 14 days old. On the box it was built from
+as.8's own `/app` (the same `.next/standalone`; the app files hash the same, 348bd8e9…), so no Next build ran:
+`awaresmith/zitadel-login:v4.20.0-as.8.1` `sha256:7916e23115ec4b8ed5903da6f5c2afed6646c868bf60ac9df359c524dffbfdf9` (amd64).
+Trivy 0.74.0 (DB 2026-12-10): **0 CRITICAL, 0 HIGH** (as.8: 7 HIGH). Infra CI builds the same tag from this commit.
+
 ## Build (what `apps/login/Dockerfile` does NOT do)
 
 The Dockerfile only packages a prebuilt `.next/standalone`. Build it in a node:24 container from
