@@ -62,6 +62,31 @@ describe("LoginOTP", () => {
     });
   });
 
+  // AwareSmith fork (as.8.3): the server action answers a refused code with its words (no throw, no HTTP 500)
+  test("shows the server's words for a refused code and stays on the code step", async () => {
+    mockUpdateOrCreateSession.mockResolvedValueOnce({
+      error: "This code was already used. Wait for the next code, then enter it.",
+    });
+    const { completeFlowOrGetUrl } = await import("@/lib/client");
+
+    render(<LoginOTP host={null} method="time-based" />);
+
+    fireEvent.change(screen.getByTestId("code-text-input"), { target: { value: "123456" } });
+    const submitButton = screen.getByTestId("submit-button");
+    await waitFor(() => {
+      expect(submitButton).not.toBeDisabled();
+    });
+    fireEvent.click(submitButton);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("error")).toHaveTextContent(
+        "This code was already used. Wait for the next code, then enter it.",
+      );
+    });
+    expect(screen.getByTestId("code-text-input")).toBeInTheDocument();
+    expect(vi.mocked(completeFlowOrGetUrl)).not.toHaveBeenCalled();
+  });
+
   test("should display translated fallback error when OTP challenge request rejects", async () => {
     mockUpdateOrCreateSession.mockRejectedValueOnce(new Error("challenge request failed"));
 

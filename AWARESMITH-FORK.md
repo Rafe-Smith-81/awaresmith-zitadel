@@ -26,6 +26,7 @@ versioned together).
 | all of the above | rebased onto `v4.20.0`: the five source patches cherry-picked unchanged; next 16.3.6 → 16.4.5, the sharp and grpc-js overrides and `images.unoptimized` re-applied; `experimental.useTypeScriptCli` dropped (upstream's `typescript.tsconfigPath: tsconfig.build.json` now skips `*.test.ts`); grpc-js resolves 1.14.7 | as.6 |
 | `apps/login/src/lib/server/text-code.ts` (**new**, + `text-code.test.ts`), `apps/login/src/components/login-otp.tsx` (+ its test), `apps/login/src/app/(login)/otp/[method]/page.tsx` | SMS sign-in codes go out through the gateway: the server action `sendTextCode` asks Zitadel for the code with `returnCode` on the server, posts it to `AWARESMITH_TEXT_CODE_URL` with the key from `AWARESMITH_TEXT_CODE_KEY_FILE`, and answers only `{ error? }`. The OTP page passes a flag (the URL is set); the SMS step calls it on load and on "Resend code". URL unset: upstream's path | as.8 |
 | `apps/login/package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | npm security bumps (cve-deps, 2026-12-10): `@opentelemetry/sdk-node` and `api-logs` 0.218 → 0.222, `auto-instrumentations-node` 0.76 → 0.80, `winston-transport` 0.28 → 0.32, `moment` 2.30.1 → 2.31.0; overrides `protobufjs@<7.6.6` → 7.6.6, `systeminformation@<5.33.16` → 5.33.16, `gaxios@7.1.3` → 7.1.4 (drops rimraf 5 and its glob, minimatch, brace-expansion and cross-spawn); lock made with `minimum-release-age` 14 days | as.8.2 |
+| `apps/login/src/lib/server/session.ts` (+ `session.test.ts`), `apps/login/src/components/login-otp.test.tsx`, `apps/login/locales/en.json` | a refused sign-in code (TOTP, SMS or email: wrong, already used, expired, or the account locked) is answered like a wrong password, with plain words, instead of HTTP 500; new English words `otp.errors.codeAlreadyUsed`, `codeExpired`, `accountLocked` (other locales fall back to English) | as.8.3 |
 
 **as.2 (2026-09-10) was presentational only**: both boundaries rendered nothing, to hide Next.js's
 transient "Error in input stream" on the security-key step while the browser was already navigating
@@ -127,6 +128,32 @@ Trivy 0.74.0 (DB 2026-12-10): **0 CRITICAL, 0 HIGH** (as.8: 7 HIGH). Infra CI bu
 
 **as.8.2 (2026-12-10, lane cve-deps) is as.8.1 with the login's npm findings fixed by updating**, no UI or code change. `pnpm audit --prod` on as.8's lock listed 23 advisory lines under `apps/login`; the as.8 image itself held the moderate ones (instrumentation-http 0.218.0 GHSA-3v2p-hm54-8qcq, instrumentation-pg and -mysql2 GHSA-qqmp-wf37-98f9, protobufjs 7.6.5 GHSA-vr58-973w-rrxh, moment 2.30.1 GHSA-4p3w-j4w9-5jqw), while the HIGH and CRITICAL lines (cross-spawn, glob, minimatch, brace-expansion, all under gaxios 7.1.3's rimraf) never reached `.next/standalone`. The bumps are in the table above; the lock ran `pnpm install --lockfile-only --config.minimum-release-age=20160`, and each of the 78 new package versions was checked at 14 days or older. After: `pnpm audit --prod`, 0 lines under `apps/login`. The other workspace packages (console, docs) still carry findings; we don't build or ship them.
 
+**as.8.3 (2026-12-11, lane two-bugs) answers a refused sign-in code as a refusal, not HTTP 500** (memlayer #19613). A wrong or
+already-used TOTP code made the code step's server action (`POST /ui/v2/login/otp/time-based`) fail with HTTP 500, and the
+person saw the client's catch-all "Could not verify OTP code". The cause is upstream, older than as.8: `updateOrCreateSession`
+(`lib/server/session.ts`, untouched by this fork and the same in v4.17.3 and v4.20.3) treats ANY error from `setSession` as a
+stale session. It retries the same checks on a new session (`listUsers`, then `createSessionAndUpdateCookie`), Zitadel refuses
+the code again, and the second error is thrown. Now a code check that Zitadel refuses as the person's input (a classified user
+error carrying `Errors.User.MFA.OTP.InvalidCode`/`EVENT-8isk2`, `Errors.User.MFA.OTP.Reused`/`TOTP-Auw0a`,
+`Errors.User.Code.Invalid`/`CODE-woT0xc`, `Errors.User.Code.Empty`, `Errors.User.Code.Expired`/`CODE-QvUQ4P` or
+`Errors.User.Locked`) returns `{ error }` at once, before that retry. Zitadel translates its messages ("Invalid code
+(EVENT-8isk2)"), so the error id matches as well as the key. The words: a wrong code keeps "Could not verify OTP code"; a reused
+one says "This code was already used. Wait for the next code, then enter it."; an expired SMS or email code says "This code has
+expired. Ask for a new code."; a locked account says "Too many wrong codes. Your account is locked. Contact your administrator
+to unlock it." A stale session (`Errors.Session.Terminated`, `Expired`, `NotExisting`), a check with no code, and a real server
+failure keep upstream's path. Like a wrong password, the refusal travels in the server action's answer, so the POST answers 200:
+a Next.js server action has no 4xx short of throwing, and throwing is the 500. Tests: 11 new (`session.test.ts` 10,
+`login-otp.test.tsx` 1); the 7 refusal tests fail on as.8.2's `session.ts`, and the 3 guards pass on both. `vitest --run`
+72 files / 1070 tests (as.8: 1059). Prettier and eslint clean on the touched files; `tsc --noEmit` finds none of its 52 upstream
+errors in them. `next build` clean with the same 3 Edge Runtime warnings. No dependency moved: a frozen install of as.8.2's lock
+(`--config.minimum-release-age=20160`), from `~/wt/login-otp-as83.sh` on the box (`~/wt/cve-deps-login.sh`'s phases plus
+`focus` and `check`). Image `awaresmith/zitadel-login:v4.20.0-as.8.3`
+`sha256:bb3ef72b21c78e3ef67ed9f1c615de672b951f7c94e57354893a1889ea3943f5` (amd64). Trivy 0.74.0 (DB 2026-12-11 01:20Z, and as.8.2's
+DB of 2026-12-10): **0 at every severity** over 19 Alpine and 168 Node packages, the same as as.8.2. Walk
+(`awaresmith-workspace/dev-frontendtesting/run-login-otp.sh`, focus-aihidden on Zitadel v4.20.6, only the login container
+swapped): as.8 and as.8.2 answer 500 for the wrong and the reused code in Chromium and Firefox (13/0 each); as.8.3 answers 200
+with the words above, and the right code then signs in to the app, in both browsers (15/0 each).
+
 ## Build (what `apps/login/Dockerfile` does NOT do)
 
 The Dockerfile only packages a prebuilt `.next/standalone`. Build it in a node:24 container from
@@ -179,7 +206,7 @@ there. A `--platform linux/amd64` image built from a Mac bundle would ship arm64
 - sales: `deploy-sales-slice.sh env` writes the tag into `sales.env` (as.5 until the T-278 window on 11-19); the image is shipped with
   `docker save | ssh … docker load` (no registry). See TEST-HARNESS → sales slice.
 
-Trivy (as.8, 2026-12-08, HIGH/CRITICAL, trivy 0.74.0, `--ignore-unfixed`, DB 2026-12-08): 0 CRITICAL, 7 HIGH, all in the
+Trivy (as.8.3, 2026-12-11, every severity, trivy 0.74.0, DB 2026-12-11): 0. Trivy (as.8, 2026-12-08, HIGH/CRITICAL, trivy 0.74.0, `--ignore-unfixed`, DB 2026-12-08): 0 CRITICAL, 7 HIGH, all in the
 alpine 3.24.4 base (as.6 scans the same 7 on that DB; details in the as.8 paragraph). Trivy (as.5, 2026-11-07, HIGH/CRITICAL, trivy 0.74.0, fresh DB): 0/0. Before that, as.4 (2026-10-06): 0 CRITICAL. All 8 HIGHs are in the
 base image's bundled npm (`/usr/local/lib/node_modules/npm`): brace-expansion 5.0.7 ×4, http-cache-semantics,
 ip-address, tar and undici. The app doesn't run npm. Nothing in the app's own `node_modules` is flagged.

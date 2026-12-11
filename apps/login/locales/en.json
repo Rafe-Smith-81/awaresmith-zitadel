@@ -265,7 +265,10 @@
     },
     "errors": {
       "couldNotRequestChallenge": "Could not request OTP challenge",
-      "couldNotVerifyCode": "Could not verify OTP code"
+      "couldNotVerifyCode": "Could not verify OTP code",
+      "codeAlreadyUsed": "This code was already used. Wait for the next code, then enter it.",
+      "codeExpired": "This code has expired. Ask for a new code.",
+      "accountLocked": "Too many wrong codes. Your account is locked. Contact your administrator to unlock it."
     }
   },
   "passkey": {

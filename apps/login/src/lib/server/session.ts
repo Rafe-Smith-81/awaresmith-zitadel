@@ -31,6 +31,42 @@ import { sendLoginname } from "./loginname";
 
 const logger = createLogger("session");
 
+// AwareSmith fork (as.8.3): how Zitadel refuses a sign-in code the person typed (TOTP, SMS or email). Each one is their input,
+// not a server failure and not a stale session. Matched by message key and by error id, so a translated message still matches.
+type CodeRefusal = "reused" | "expired" | "locked" | "invalid";
+const CODE_REFUSALS: ReadonlyArray<{ kind: CodeRefusal; marks: readonly string[] }> = [
+  { kind: "reused", marks: ["Errors.User.MFA.OTP.Reused", "TOTP-Auw0a"] },
+  { kind: "expired", marks: ["Errors.User.Code.Expired", "CODE-QvUQ4P"] },
+  { kind: "locked", marks: ["Errors.User.Locked", "COMMAND-SF3fg", "COMMAND-S6h4R"] },
+  {
+    kind: "invalid",
+    marks: [
+      "Errors.User.MFA.OTP.InvalidCode",
+      "EVENT-8isk2",
+      "Errors.User.Code.Invalid",
+      "CODE-woT0xc",
+      "Errors.User.Code.Empty",
+    ],
+  },
+];
+const CODE_REFUSAL_WORDS: Record<CodeRefusal, string> = {
+  reused: "errors.codeAlreadyUsed",
+  expired: "errors.codeExpired",
+  locked: "errors.accountLocked",
+  invalid: "errors.couldNotVerifyCode",
+};
+
+function refusedCode(error: unknown, checks?: Checks): CodeRefusal | undefined {
+  if (!checks?.totp && !checks?.otpSms && !checks?.otpEmail) {
+    return undefined;
+  }
+  if (!isClassifiedError(error) || !error.isUserError) {
+    return undefined;
+  }
+  const text = `${error.rawMessage ?? ""} ${error.message ?? ""}`;
+  return CODE_REFUSALS.find((refusal) => refusal.marks.some((mark) => text.includes(mark)))?.kind;
+}
+
 export async function skipMFAAndContinueWithNextUrl({
   userId,
   requestId,
@@ -229,6 +265,16 @@ export async function updateOrCreateSession(options: UpdateSessionCommand) {
       lifetime,
     });
   } catch (error) {
+    // AwareSmith fork (as.8.3): a refused code is answered like a wrong password: the plain words, no server error. Before,
+    // it fell through to the stale-session retry below, which sent the same code on a new session, was refused again and
+    // threw: the server action failed, so the browser got HTTP 500 on /otp/time-based and the client's catch-all words.
+    const refused = refusedCode(error, checks);
+    if (refused) {
+      logger.warn("updateOrCreateSession: the code was refused", { refused });
+      const tOtp = await getTranslations("otp");
+      return { error: tOtp(CODE_REFUSAL_WORDS[refused]) };
+    }
+
     const loginNameForCreation = options.loginName || recentSession?.loginName;
     const orgForCreation = options.organization || recentSession?.organization;
 
