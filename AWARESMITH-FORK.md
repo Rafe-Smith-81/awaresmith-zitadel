@@ -3,7 +3,8 @@
 Fleet member since 2026-09-09. Exists for ONE reason: to build our Login V2 image
 `awaresmith/zitadel-login:<zitadel tag>-as.N`. Everything outside `apps/login` is untouched upstream.
 
-**Branch:** `awaresmith/v4.20.0-textcodes` (as.8, 2026-12-08) — `awaresmith/v4.20.0` (as.6) + the text-code patch.
+**Branch:** `awaresmith/v4.20.0-textcodes` (as.8, 2026-12-08; as.8.1 to as.8.3 fast-forwarded in 2026-12-11 for sales update 7)
+— `awaresmith/v4.20.0` (as.6) + the text-code patch, the Alpine refresh, the npm updates and the refused-code answer.
 `awaresmith/v4.20.0` (as.6, 2026-11-14) is upstream tag `v4.20.0` + the patches below up to as.6. `awaresmith/v4.20.3`
 holds as.7 (not on dev yet). `awaresmith/v4.17.3` (the default branch) holds as.2-as.5 and stays as the rollback build
 until sales moves. N keeps counting across Zitadel tags (as.6 is the first build on v4.20.0, as.7 the first on v4.20.3,
