@@ -4,6 +4,8 @@ Fleet member since 2026-09-09. Exists for ONE reason: to build our Login V2 imag
 `awaresmith/zitadel-login:<zitadel tag>-as.N`. Everything outside `apps/login` is untouched upstream.
 
 **Branch:** `awaresmith/v4.20.0-textcodes` (as.8, 2026-12-08) — `awaresmith/v4.20.0` (as.6) + the text-code patch.
+as.8.4 (2026-12-14) is on `fix/login-a11y` (= as.8.3 + the accessibility fixes; also pushed as `release/sales-update-14`),
+for a fast-forward of `awaresmith/v4.20.0-textcodes` when sales update 14 ships, as as.8.3's `fix/login-otp-refusal` was.
 `awaresmith/v4.20.0` (as.6, 2026-11-14) is upstream tag `v4.20.0` + the patches below up to as.6. `awaresmith/v4.20.3`
 holds as.7 (not on dev yet). `awaresmith/v4.17.3` (the default branch) holds as.2-as.5 and stays as the rollback build
 until sales moves. N keeps counting across Zitadel tags (as.6 is the first build on v4.20.0, as.7 the first on v4.20.3,
@@ -27,6 +29,7 @@ versioned together).
 | `apps/login/src/lib/server/text-code.ts` (**new**, + `text-code.test.ts`), `apps/login/src/components/login-otp.tsx` (+ its test), `apps/login/src/app/(login)/otp/[method]/page.tsx` | SMS sign-in codes go out through the gateway: the server action `sendTextCode` asks Zitadel for the code with `returnCode` on the server, posts it to `AWARESMITH_TEXT_CODE_URL` with the key from `AWARESMITH_TEXT_CODE_KEY_FILE`, and answers only `{ error? }`. The OTP page passes a flag (the URL is set); the SMS step calls it on load and on "Resend code". URL unset: upstream's path | as.8 |
 | `apps/login/package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | npm security bumps (cve-deps, 2026-12-10): `@opentelemetry/sdk-node` and `api-logs` 0.218 → 0.222, `auto-instrumentations-node` 0.76 → 0.80, `winston-transport` 0.28 → 0.32, `moment` 2.30.1 → 2.31.0; overrides `protobufjs@<7.6.6` → 7.6.6, `systeminformation@<5.33.16` → 5.33.16, `gaxios@7.1.3` → 7.1.4 (drops rimraf 5 and its glob, minimatch, brace-expansion and cross-spawn); lock made with `minimum-release-age` 14 days | as.8.2 |
 | `apps/login/src/lib/server/session.ts` (+ `session.test.ts`), `apps/login/src/components/login-otp.test.tsx`, `apps/login/locales/en.json` | a refused sign-in code (TOTP, SMS or email: wrong, already used, expired, or the account locked) is answered like a wrong password, with plain words, instead of HTTP 500; new English words `otp.errors.codeAlreadyUsed`, `codeExpired`, `accountLocked` (other locales fall back to English) | as.8.3 |
+| `apps/login/src/app/(login)/layout.tsx`, `apps/login/src/app/global-error.tsx`, `apps/login/src/lib/server/flow-initiation.ts`, `apps/login/src/components/user-avatar.tsx`, `alert.tsx`, `password-form.tsx`, `ldap-username-password-form.tsx`, `register-form.tsx`, `register-form-idp-incomplete.tsx`, `apps/login/locales/en.json` (+ `login-a11y.test.tsx`) | the login's own accessibility (axe on sales, memlayer #19620): `<html lang>` from the request's locale (English on the error and SAML auto-post pages); the account-switch chevron named "Switch account" (new `accounts.switchAccount`, other locales fall back to English), its icon aria-hidden; the error box's text `text-yellow-800` (2.71:1 -> 6.28:1 measured); autocomplete `current-password` (was `password`), `given-name`/`family-name` (were `firstname`/`lastname`) | as.8.4 |
 
 **as.2 (2026-09-10) was presentational only**: both boundaries rendered nothing, to hide Next.js's
 transient "Error in input stream" on the security-key step while the browser was already navigating
@@ -154,6 +157,20 @@ DB of 2026-12-10): **0 at every severity** over 19 Alpine and 168 Node packages,
 swapped): as.8 and as.8.2 answer 500 for the wrong and the reused code in Chromium and Firefox (13/0 each); as.8.3 answers 200
 with the words above, and the right code then signs in to the app, in both browsers (15/0 each).
 
+**as.8.4 (2026-12-14, sales update 14) fixes the login's own accessibility findings**, all older than our patches: axe-core
+4.14.0 on sales' login (memlayer #19620; the update-7 walk let them through as known upstream ones) found no `lang` on
+`<html>`, the account-switch icon link with no name, the error box at 2.71:1 (#d08700 on #fbf7d7), and the password field's
+`autocomplete="password"`, which is no token. The table row above has the fixes. Tests: `login-a11y.test.tsx`, 7 (the link's
+name and hidden icon, none without the dropdown, the English words, the box's colour, `current-password`, every autocomplete
+token in the forms is a spec token, every page says its language). `vitest --run` 73 files / 1077 tests. Prettier and eslint
+clean on the touched files; `tsc --noEmit` finds none of its 52 upstream errors in them. `next build` clean. No dependency moved:
+built on as.8.3's installed tree (`~/wt/su14-login.sh` on the box, as.8.3's phases). Image `awaresmith/zitadel-login:v4.20.0-as.8.4`
+`sha256:6e5632729bb506bb838bf40213a9280d144e2689c2a773fc6986c618651f57c4` (amd64). Trivy 0.74.0 (DB 2026-12-15 01:13Z): **0 at every
+severity** over 19 Alpine and 168 Node packages, the same as as.8.3 on that DB. Walks on focus-su14 (Zitadel v4.20.6, the login
+by digest): `run-zitadel-upgrade.sh` before/after/fresh (password + TOTP in Chromium and Firefox; password + security key ×3 in
+Chromium) 6/0, 8/0, 5/0 + 5/0; `run-login-a11y.sh` (strict axe on every screen, the four fixes read off each page) Chromium 35/0,
+Firefox 29/0; the same walk on as.8.3 (`PW_EXPECT=bug`, only the login swapped) sees all four findings, Chromium 17/0, Firefox 15/0.
+
 ## Build (what `apps/login/Dockerfile` does NOT do)
 
 The Dockerfile only packages a prebuilt `.next/standalone`. Build it in a node:24 container from
@@ -206,7 +223,7 @@ there. A `--platform linux/amd64` image built from a Mac bundle would ship arm64
 - sales: `deploy-sales-slice.sh env` writes the tag into `sales.env` (as.5 until the T-278 window on 11-19); the image is shipped with
   `docker save | ssh … docker load` (no registry). See TEST-HARNESS → sales slice.
 
-Trivy (as.8.3, 2026-12-11, every severity, trivy 0.74.0, DB 2026-12-11): 0. Trivy (as.8, 2026-12-08, HIGH/CRITICAL, trivy 0.74.0, `--ignore-unfixed`, DB 2026-12-08): 0 CRITICAL, 7 HIGH, all in the
+Trivy (as.8.4, 2026-12-14, every severity, trivy 0.74.0, DB 2026-12-15 01:13Z): 0. Trivy (as.8.3, 2026-12-11, every severity, trivy 0.74.0, DB 2026-12-11): 0. Trivy (as.8, 2026-12-08, HIGH/CRITICAL, trivy 0.74.0, `--ignore-unfixed`, DB 2026-12-08): 0 CRITICAL, 7 HIGH, all in the
 alpine 3.24.4 base (as.6 scans the same 7 on that DB; details in the as.8 paragraph). Trivy (as.5, 2026-11-07, HIGH/CRITICAL, trivy 0.74.0, fresh DB): 0/0. Before that, as.4 (2026-10-06): 0 CRITICAL. All 8 HIGHs are in the
 base image's bundled npm (`/usr/local/lib/node_modules/npm`): brace-expansion 5.0.7 ×4, http-cache-semantics,
 ip-address, tar and undici. The app doesn't run npm. Nothing in the app's own `node_modules` is flagged.
