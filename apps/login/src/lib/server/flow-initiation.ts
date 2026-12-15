@@ -66,7 +66,7 @@ function buildAutoSubmitFormResponse(url: string, fields: Record<string, string>
     .join("\n");
 
   const html = `
-    <html>
+    <html lang="en">
       <body onload="document.forms[0].submit()">
         <form action="${escapeHtml(url)}" method="post">
           ${hiddenInputs}

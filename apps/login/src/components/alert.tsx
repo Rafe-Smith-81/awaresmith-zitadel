@@ -12,8 +12,10 @@ export enum AlertType {
   INFO,
 }
 
+// Aware Smith fork (as.8.4): text-yellow-600 on this pale yellow ground measured 2.71:1; yellow-800 keeps the colour family
+// and passes WCAG AA (4.5:1) for the small error text. Dark mode was already AA (yellow-200 on the dark ground).
 const yellow =
-  "border-yellow-600/40 dark:border-yellow-500/20 bg-yellow-200/30 text-yellow-600 dark:bg-yellow-700/20 dark:text-yellow-200";
+  "border-yellow-600/40 dark:border-yellow-500/20 bg-yellow-200/30 text-yellow-800 dark:bg-yellow-700/20 dark:text-yellow-200";
 // const red =
 //   "border-red-600/40 dark:border-red-500/20 bg-red-200/30 text-red-600 dark:bg-red-700/20 dark:text-red-200";
 const neutral = "border-divider-light dark:border-divider-dark bg-black/5 text-gray-600 dark:bg-white/10 dark:text-gray-200";

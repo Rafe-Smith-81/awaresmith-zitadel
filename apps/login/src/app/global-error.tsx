@@ -15,8 +15,8 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
   }, [error]);
 
   return (
-    // global-error must include html and body tags
-    <html>
+    // global-error must include html and body tags; lang (as.8.4): the stale page's words are English
+    <html lang="en">
       <body>
         <ThemeWrapper branding={undefined}>
           <AwaresmithStale delayMs={1500} />
