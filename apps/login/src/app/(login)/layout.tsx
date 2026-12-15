@@ -11,7 +11,7 @@ import { getServiceConfig } from "@/lib/service-url";
 import { getAllowedLanguages } from "@/lib/zitadel";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import type { Metadata } from "next";
-import { getTranslations } from "next-intl/server";
+import { getLocale, getTranslations } from "next-intl/server";
 import { Lato } from "next/font/google";
 import { headers } from "next/headers";
 import React, { Suspense } from "react";
@@ -42,8 +42,16 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     console.error("Failed to load supported languages", e);
   }
 
+  // Aware Smith fork (as.8.4): the page says its language, so a screen reader reads it in the right voice (axe html-has-lang).
+  let locale = "en";
+  try {
+    locale = await getLocale();
+  } catch (e) {
+    console.error("Failed to read the locale", e);
+  }
+
   return (
-    <html className={`${lato.className}`} suppressHydrationWarning>
+    <html lang={locale} className={`${lato.className}`} suppressHydrationWarning>
       <head />
       <body>
         <ThemeProvider>
